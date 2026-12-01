@@ -5,6 +5,7 @@ import { isAdminRole, useAuth } from './context/AuthContext'
 import AdminDashboard from './pages/AdminDashboard'
 import GoogleLoginPage from './pages/GoogleLogin'
 import UserPage from './pages/UserPage'
+import MobilityReport from './pages/MobilityReport'
 import ProtectedRoute from './routes/ProtectedRoute'
 
 function App() {
@@ -18,7 +19,7 @@ function App() {
   return (
     <BrowserRouter>
       <div className="app-shell">
-        <Header user={auth.user} onLogout={logout} />
+        <Header user={auth.user} onLogout={logout} showReport={isAdminRole(auth.role)} />
 
         <main className="app-main">
           <Routes>
@@ -46,6 +47,14 @@ function App() {
               element={
                 <ProtectedRoute roles={['admin']}>
                   <AdminDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/informe"
+              element={
+                <ProtectedRoute roles={['admin']}>
+                  <MobilityReport />
                 </ProtectedRoute>
               }
             />

@@ -139,6 +139,11 @@ export const apiGetAllSheets = async (token) => {
 	return extractSheetMap(response.data)
 }
 
+export const apiGetMobilityReport = async (token) => {
+	const response = await apiGet('/api/mobility', token)
+	return response.data?.data ?? response.data
+}
+
 export const isUnauthorizedError = (error) =>
 	Number(error?.response?.status) === 401 ||
 	String(error?.message ?? '').toLowerCase().includes('401')

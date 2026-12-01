@@ -1,6 +1,8 @@
 import logoMapa from "../assets/OAI_MAPA.png";
+import { useNavigate } from "react-router-dom";
 
-const Header = ({ user, onLogout }) => {
+const Header = ({ user, onLogout, showReport }) => {
+  const navigate = useNavigate();
   const roleLabel = String(user?.rol ?? "").trim();
   const subtitle = user
     ? roleLabel
@@ -22,6 +24,11 @@ const Header = ({ user, onLogout }) => {
       <div className="header-session">
         {user ? (
           <>
+            {showReport ? (
+              <button type="button" className="report-btn" onClick={() => navigate("/informe")}>
+                Informe
+              </button>
+            ) : null}
             <button type="button" className="logout-btn" onClick={onLogout}>
               Salir
             </button>
