@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import {
   apiGetAllSheets,
   apiPost,
+  apiPostForm,
   apiPatch,
   getSheetRows,
   isUnauthorizedError,
@@ -293,6 +294,7 @@ const AdminDashboard = () => {
   const [selectedFlow, setSelectedFlow] = useState([]);
   const [viewMode, setViewMode] = useState("solicitud");
   const [activityForms, setActivityForms] = useState({});
+  const [activityUploads, setActivityUploads] = useState({});
   const [modalMessage, setModalMessage] = useState("");
   const [modalMessageType, setModalMessageType] = useState("");
   const [timelineMessage, setTimelineMessage] = useState("");
@@ -771,6 +773,7 @@ const AdminDashboard = () => {
       const flowRecords = recordsBySolicitud.get(String(solicitud.id)) ?? [];
       const flow = buildFlow(processActivities, flowRecords);
       setActivityForms({});
+      setActivityUploads({});
       setModalMessage("");
       setModalMessageType("");
       setTimelineMessage("");
@@ -808,6 +811,7 @@ const AdminDashboard = () => {
     setSelectedSolicitud(null);
     setSelectedFlow([]);
     setActivityForms({});
+    setActivityUploads({});
     setModalMessage("");
     setModalMessageType("");
     setTimelineMessage("");
@@ -851,6 +855,51 @@ const AdminDashboard = () => {
       };
     });
   }, []);
+
+  const handleActivityFileChange = useCallback(
+    async (activityId, event) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const key = String(activityId);
+
+      setActivityUploads((prev) => ({
+        ...prev,
+        [key]: { uploading: true, fileName: file.name, error: "" },
+      }));
+      handleActivityFormChange(key, "urlDocumento", "");
+
+      try {
+        const body = new FormData();
+        body.append("file", file);
+        const response = await apiPostForm(
+          "/api/sheets/documentos/upload",
+          body,
+          auth.token,
+        );
+        const url = response?.data?.data?.url ?? "";
+        if (!url) throw new Error("El servidor no devolvio una URL del archivo.");
+        handleActivityFormChange(key, "urlDocumento", url);
+        setActivityUploads((prev) => ({
+          ...prev,
+          [key]: { uploading: false, fileName: file.name, error: "" },
+        }));
+      } catch (uploadError) {
+        if (isUnauthorizedError(uploadError)) {
+          logout();
+          return;
+        }
+        const message =
+          uploadError?.response?.data?.message ||
+          uploadError?.message ||
+          "No se pudo subir el archivo.";
+        setActivityUploads((prev) => ({
+          ...prev,
+          [key]: { uploading: false, fileName: file.name, error: message },
+        }));
+      }
+    },
+    [auth.token, handleActivityFormChange, logout],
+  );
 
   const handleExtraEmailChange = useCallback((activityId, index, value) => {
     setActivityForms((prev) => {
@@ -1220,7 +1269,7 @@ const AdminDashboard = () => {
 
     if (requiresAttachment && !urlDocumento) {
       setModalMessage(
-        "Debes indicar la URL del documento para completar la actividad.",
+        "Debes adjuntar el documento obligatorio para completar la actividad.",
       );
       setModalMessageType("error");
       return;
@@ -1938,6 +1987,11 @@ const AdminDashboard = () => {
                   const programaValue =
                     formValues.programa ?? initialData?.programa ?? "";
                   const isSubmitting = submittingActivity === formKey;
+                  const uploadState = activityUploads[formKey] ?? {
+                    uploading: false,
+                    fileName: "",
+                    error: "",
+                  };
                   const isDocenteActivity = activity.docente === true;
                   const requiresAttachment = activity.adjunto === true;
                   const isBlocked =
@@ -2212,23 +2266,39 @@ const AdminDashboard = () => {
 
                             {requiresAttachment ? (
                               <>
-                                <label htmlFor={`url-${formKey}`}>
-                                  URL del documento
+                                <label htmlFor={`archivo-${formKey}`}>
+                                  Adjuntar documento obligatorio
                                 </label>
                                 <input
-                                  id={`url-${formKey}`}
-                                  type="url"
-                                  value={formValues.urlDocumento ?? ""}
+                                  id={`archivo-${formKey}`}
+                                  type="file"
+                                  accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
                                   onChange={(event) =>
-                                    handleActivityFormChange(
-                                      formKey,
-                                      "urlDocumento",
-                                      event.target.value,
-                                    )
+                                    handleActivityFileChange(formKey, event)
                                   }
-                                  placeholder="https://ejemplo.com/documento-obligatorio"
-                                  required
+                                  disabled={uploadState.uploading}
+                                  required={!formValues.urlDocumento}
                                 />
+                                {uploadState.uploading ? (
+                                  <p className="message info">
+                                    Subiendo archivo...
+                                  </p>
+                                ) : uploadState.error ? (
+                                  <p className="message error">
+                                    {uploadState.error}
+                                  </p>
+                                ) : formValues.urlDocumento ? (
+                                  <p className="message success">
+                                    ✓ Archivo subido:{" "}
+                                    <a
+                                      href={formValues.urlDocumento}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                    >
+                                      {uploadState.fileName || "Ver documento"}
+                                    </a>
+                                  </p>
+                                ) : null}
                               </>
                             ) : null}
 
@@ -2274,6 +2344,7 @@ const AdminDashboard = () => {
                               type="submit"
                               disabled={
                                 isSubmitting ||
+                                uploadState.uploading ||
                                 (getActivityValidationRule(activity)?.requiresDocumentConfirmation &&
                                   formValues.diligenciaDoc === "false")
                               }
