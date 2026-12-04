@@ -185,6 +185,26 @@
   font-size: 1.5rem;
 }
 
+.report-export-btn {
+  border: 1px solid #b71c1c;
+  border-radius: 8px;
+  background: #b71c1c;
+  color: #fff;
+  cursor: pointer;
+  font-weight: 700;
+  padding: 0.6rem 1rem;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.report-export-btn:hover:not(:disabled) {
+  background: #8f1515;
+}
+
+.report-export-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 .report-eyebrow {
   margin-bottom: 0.2rem;
   color: #b71c1c;
@@ -193,15 +213,41 @@
   text-transform: uppercase;
 }
 
-.report-year-filter {
+.report-filters {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(290px, 1.5fr);
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.report-filter-field {
   display: grid;
   gap: 0.28rem;
-  min-width: 180px;
+  min-width: 0;
   color: #444;
   font-weight: 700;
 }
 
-.report-year-filter select {
+.report-period-filter {
+  display: grid;
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.report-filter-label {
+  color: #444;
+  font-weight: 700;
+}
+
+.report-period-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.report-filter-field select {
+  width: 100%;
+  min-width: 0;
   border: 1px solid #bdbdbd;
   border-radius: 8px;
   background: #fff;
@@ -1218,8 +1264,8 @@
     flex-direction: column;
   }
 
-  .report-year-filter {
-    width: 100%;
+  .report-filters {
+    grid-template-columns: 1fr;
   }
 
   .report-pagination div {

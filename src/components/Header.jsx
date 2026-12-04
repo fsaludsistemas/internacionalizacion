@@ -1,8 +1,10 @@
 import logoMapa from "../assets/OAI_MAPA.png";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 const Header = ({ user, onLogout, showReport }) => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isMobilityReport = location.pathname === "/informe";
   const roleLabel = String(user?.rol ?? "").trim();
   const subtitle = user
     ? roleLabel
@@ -17,7 +19,9 @@ const Header = ({ user, onLogout, showReport }) => {
       </div>
 
       <div className="header-center">
-        <h1 className="header-title">Procesos de Convenios - OAI</h1>
+        <h1 className="header-title">
+          {isMobilityReport ? "Informe de movilidad internacional" : "Procesos de Convenios - OAI"}
+        </h1>
         {subtitle ? <p className="header-subtitle">{subtitle}</p> : null}
       </div>
 
@@ -25,8 +29,12 @@ const Header = ({ user, onLogout, showReport }) => {
         {user ? (
           <>
             {showReport ? (
-              <button type="button" className="report-btn" onClick={() => navigate("/informe")}>
-                Informe
+              <button
+                type="button"
+                className="report-btn"
+                onClick={() => navigate(isMobilityReport ? "/admin" : "/informe")}
+              >
+                {isMobilityReport ? "Procesos" : "Informe"}
               </button>
             ) : null}
             <button type="button" className="logout-btn" onClick={onLogout}>
