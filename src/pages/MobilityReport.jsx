@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BarChart } from '@mui/x-charts/BarChart'
 import { PieChart } from '@mui/x-charts/PieChart'
 import { ComposableMap, Geographies, Geography } from 'react-simple-maps'
 import { apiGetMobilityReport, isUnauthorizedError } from '../api/api'
 import { useAuth } from '../context/AuthContext'
+import { exportMobilityToExcel } from '../utils/exportMobilityExcel'
 
 const geoUrl = 'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json'
 
@@ -80,7 +81,7 @@ const getTableColumns = (direction, category) => {
     return direction === 'entrante'
       ? [
           ['year', 'Año de inicio'], ['originInstitution', 'Universidad de procedencia'],
-          ['originCountry', 'País de origen'], ['school', 'Escuela o dependencia'],
+        ['originCountry', 'País de origen'], ['schoolOrDepartment', 'Escuela o dependencia'],
           ['program', 'Programa que recibe'], ['activity', 'Actividad'], ['status', 'Estado'],
         ]
       : [
@@ -109,6 +110,7 @@ const displayCell = (record, key) => {
   if (key === 'year') return record.startYear || record.sourceYear
   if (key === 'financing') return record.financing === null ? 'No informado' : record.financing ? 'Sí' : 'No'
   if (key === 'startDate') return formatDate(record.startDate)
+  if (key === 'schoolOrDepartment') return formatValue(getGroup(record))
   return formatValue(record[key])
 }
 
@@ -163,10 +165,16 @@ const MobilityReport = () => {
   const [data, setData] = useState({ years: [], records: [], missingConfiguration: [] })
   const [direction, setDirection] = useState('')
   const [category, setCategory] = useState('')
-  const [year, setYear] = useState('')
+  const [program, setProgram] = useState('')
+  const [fromYear, setFromYear] = useState('')
+  const [toYear, setToYear] = useState('')
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
+  const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
+  const mapPanelRef = useRef(null)
+  const piePanelRef = useRef(null)
+  const barPanelRef = useRef(null)
   const pageSize = 10
 
   useEffect(() => {
@@ -195,36 +203,160 @@ const MobilityReport = () => {
     isValidMobilityRecord(record) && record.direction === direction && record.category === category
   )), [category, data.records, direction])
 
-  const filteredRecords = useMemo(() => (
-    year ? selectedRecords.filter((record) => String(record.sourceYear) === String(year)) : selectedRecords
-  ), [selectedRecords, year])
+  const programOptions = useMemo(() => countBy(selectedRecords, getGroup), [selectedRecords])
+  const programRecords = useMemo(() => (
+    program
+      ? selectedRecords.filter((record) => formatValue(getGroup(record)) === program)
+      : selectedRecords
+  ), [program, selectedRecords])
 
-  const years = useMemo(() => data.years.map(String), [data.years])
+  const filteredRecords = useMemo(() => (
+    programRecords.filter((record) => {
+      if (!fromYear && !toYear) return true
+      const recordYear = Number(record.sourceYear)
+      if (!Number.isFinite(recordYear)) return false
+      return (!fromYear || recordYear >= Number(fromYear)) &&
+        (!toYear || recordYear <= Number(toYear))
+    })
+  ), [fromYear, programRecords, toYear])
+
+  const years = useMemo(
+    () => data.years.map(String).sort((a, b) => Number(a) - Number(b)),
+    [data.years],
+  )
   const countryData = useMemo(() => countBy(filteredRecords, getCountry), [filteredRecords])
-  const groupData = useMemo(() => countBy(filteredRecords, getGroup).slice(0, 8), [filteredRecords])
-  const yearData = useMemo(() => countBy(selectedRecords, (record) => record.sourceYear).sort((a, b) => Number(a[0]) - Number(b[0])), [selectedRecords])
+  const allGroupData = useMemo(() => countBy(filteredRecords, getGroup), [filteredRecords])
+  const groupData = useMemo(() => allGroupData.slice(0, 8), [allGroupData])
+  const yearData = useMemo(
+    () => countBy(filteredRecords, (record) => record.sourceYear).sort((a, b) => Number(a[0]) - Number(b[0])),
+    [filteredRecords],
+  )
   const columns = useMemo(() => getTableColumns(direction, category), [category, direction])
   const pageCount = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
   const pagedRecords = filteredRecords.slice((page - 1) * pageSize, page * pageSize)
+  const periodLabel = fromYear && toYear
+    ? `de ${fromYear} a ${toYear}`
+    : fromYear
+      ? `desde ${fromYear}`
+      : toYear
+        ? `hasta ${toYear}`
+        : ''
 
   const selectCategory = (nextDirection, nextCategory) => {
     setDirection(nextDirection)
     setCategory(nextCategory)
-    setYear('')
+    setProgram('')
     setPage(1)
   }
 
-  const handleYearChange = (event) => {
-    setYear(event.target.value)
+  const handleProgramChange = (event) => {
+    setProgram(event.target.value)
     setPage(1)
+  }
+
+  const handleFromYearChange = (event) => {
+    setFromYear(event.target.value)
+    setPage(1)
+  }
+
+  const handleToYearChange = (event) => {
+    setToYear(event.target.value)
+    setPage(1)
+  }
+
+  const handleExportExcel = async () => {
+    if (exporting || filteredRecords.length === 0) return
+    setExporting(true)
+    setError('')
+    try {
+      await exportMobilityToExcel({
+        direction,
+        directionLabel: labels[direction],
+        category,
+        categoryLabel: labels[category],
+        program,
+        periodLabel,
+        fromYear,
+        toYear,
+        records: filteredRecords,
+        columns,
+        displayCell,
+        countryData,
+        groupData: allGroupData,
+        yearData,
+        chartContainers: [
+          { title: 'Mapa de movilidad', element: mapPanelRef.current },
+          {
+            title: category === 'profesores' ? 'Solicitudes por escuela' : 'Solicitudes por programa',
+            element: piePanelRef.current,
+          },
+          { title: 'Solicitudes por año', element: barPanelRef.current },
+        ],
+      })
+    } catch {
+      setError('No se pudo exportar el informe a Excel.')
+    } finally {
+      setExporting(false)
+    }
   }
 
   return (
     <section className="mobility-report">
       <div className="page-intro">
-        <h2>Informe de movilidad internacional</h2>
         <p>Selecciona el tipo de movilidad para consultar sus indicadores.</p>
       </div>
+
+      {!loading ? (
+        <div className="report-filters">
+          <label className="report-filter-field" htmlFor="mobility-program">
+            {category === 'profesores' ? 'Escuela / dependencia' : 'Programa'}
+            <select
+              id="mobility-program"
+              value={program}
+              onChange={handleProgramChange}
+              disabled={!direction || !category}
+            >
+              <option value="">{direction && category ? 'Todos' : 'Selecciona movilidad'}</option>
+              {programOptions.map(([option]) => <option key={option} value={option}>{option}</option>)}
+            </select>
+          </label>
+          <div className="report-period-filter">
+            <span className="report-filter-label">Periodo</span>
+            <div className="report-period-controls">
+              <label className="report-filter-field" htmlFor="mobility-from-year">
+                Desde
+                <select id="mobility-from-year" value={fromYear} onChange={handleFromYearChange}>
+                  <option value="">Sin límite</option>
+                  {years.map((availableYear) => (
+                    <option
+                      key={availableYear}
+                      value={availableYear}
+                      disabled={Boolean(toYear) && Number(availableYear) > Number(toYear)}
+                    >
+                      {availableYear}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="report-filter-field" htmlFor="mobility-to-year">
+                Hasta
+                <select id="mobility-to-year" value={toYear} onChange={handleToYearChange}>
+                  <option value="">Sin límite</option>
+                  {years.map((availableYear) => (
+                    <option
+                      key={availableYear}
+                      value={availableYear}
+                      disabled={Boolean(fromYear) && Number(availableYear) < Number(fromYear)}
+                    >
+                      {availableYear}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <div className="report-selector-grid">
         {['entrante', 'saliente'].map((nextDirection) => (
@@ -255,13 +387,14 @@ const MobilityReport = () => {
               <p className="report-eyebrow">{labels[direction]}</p>
               <h3>{labels[category]}</h3>
             </div>
-            <label className="report-year-filter" htmlFor="mobility-year">
-              Año
-              <select id="mobility-year" value={year} onChange={handleYearChange}>
-                <option value="">Todos los años</option>
-                {years.map((availableYear) => <option key={availableYear} value={availableYear}>{availableYear}</option>)}
-              </select>
-            </label>
+            <button
+              type="button"
+              className="report-export-btn"
+              onClick={handleExportExcel}
+              disabled={exporting || filteredRecords.length === 0}
+            >
+              {exporting ? 'Exportando...' : 'Exportar a Excel'}
+            </button>
           </div>
 
           <div className="report-stat-grid">
@@ -270,13 +403,13 @@ const MobilityReport = () => {
             <article className="report-stat"><span>Programas / escuelas</span><strong>{groupData.length}</strong></article>
           </div>
 
-          <article className="report-panel report-map-panel">
+          <article className="report-panel report-map-panel" ref={mapPanelRef}>
             <h3>Mapa de movilidad</h3>
             <MobilityMap records={filteredRecords} />
           </article>
 
           <div className="report-chart-grid">
-            <article className="report-panel">
+            <article className="report-panel" ref={piePanelRef}>
               <h3>{category === 'profesores' ? 'Solicitudes por escuela' : 'Solicitudes por programa'}</h3>
               {groupData.length ? (
                 <div className="report-pie-layout">
@@ -298,7 +431,7 @@ const MobilityReport = () => {
                 </div>
               ) : <p className="chart-empty">No hay datos para mostrar.</p>}
             </article>
-            <article className="report-panel report-year-panel">
+            <article className="report-panel report-year-panel" ref={barPanelRef}>
               <h3>Solicitudes por año</h3>
               {yearData.length ? (
                 <BarChart
@@ -312,9 +445,9 @@ const MobilityReport = () => {
             </article>
           </div>
 
-          {year ? (
+          {periodLabel ? (
             <article className="report-panel report-table-panel">
-              <h3>Detalle de solicitudes de {year}</h3>
+              <h3>Detalle de solicitudes {periodLabel}</h3>
               <div className="report-table-wrap">
                 <table className="report-table">
                   <thead><tr>{columns.map(([, label]) => <th key={label}>{label}</th>)}</tr></thead>
